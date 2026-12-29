@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#020814">
+<title>JARVIS - मेरा AI सहायक</title>
+<style>
+/* ===== 1. रंग और बेसिक सेटिंग ===== */
+:root{
+  --bg:#020814; --panel:#07162b; --line:#12406b;
+  --glow:#22d3ff; --blue:#1668ff; --text:#dff6ff; --muted:#7fa6c4;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:system-ui,"Noto Sans Devanagari",sans-serif;
+  color:var(--text);
+  background:radial-gradient(circle at 50% 0%,#0a2550 0%,var(--bg) 60%,#000 100%);
+}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+
+/* ===== 2. पूरा ढाँचा (ऊपर से नीचे) ===== */
+.app{
+  height:100vh; height:100dvh;
+  max-width:560px; margin:0 auto;
+  display:flex; flex-direction:column;
+}
+header{
+  display:flex; align-items:center; gap:8px;
+  padding:10px 12px; border-bottom:1px solid var(--line);
+}
+h1{font-size:1.1rem;letter-spacing:5px;color:var(--glow);text-shadow:0 0 12px var(--glow);margin-right:auto}
+.btn{
+  background:var(--panel); border:1px solid var(--line);
+  border-radius:10px; padding:7px 10px; font-size:.85rem;
+}
+.btn.off{opacity:.5}
+
+/* ===== 3. चमकता गोला (AI animation) ===== */
+.core-area{display:flex;flex-direction:column;align-items:center;padding:10px 0 4px}
+.orb{
+  --speed:8s;
+  position:relative; width:150px; height:150px;
+  border:0; background:none; border-radius:50%;
+}
+.ring{position:absolute;border-radius:50%;border:2px solid transparent}
+.r1{inset:0;border-top-color:var(--glow);border-bottom-color:var(--blue);animation:spin var(--speed) linear infinite;filter:drop-shadow(0 0 6px var(--glow))}
+.r2{inset:13px;border:3px dashed rgba(34,211,255,.45);animation:spin calc(var(--speed)*1.6) linear infinite reverse}
+.r3{inset:28px;border-left-color:var(--glow);border-right-color:var(--glow);animation:spin calc(var(--speed)*.6) linear infinite}
+.center{
+  position:absolute; inset:40px; border-radius:50%;
+  background:radial-gradient(circle,#fff 0%,var(--glow) 25%,var(--blue) 60%,#021235 100%);
+  box-shadow:0 0 25px var(--glow),0 0 60px var(--blue);
+  animation:pulse 3s ease-in-out infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{transform:scale(1.12)}}
+/* अलग-अलग हालत में अलग animation */
+.orb.listening{--speed:2.5s}
+.orb.listening .center{animation-duration:.8s;box-shadow:0 0 35px #5cffc8,0 0 80px #00c896}
+.orb.thinking{--speed:1.2s}
+.orb.speaking{--speed:3s}
+.orb.speaking .center{animation-duration:.45s}
+#status{font-size:.85rem;color:var(--muted);margin-top:8px;min-height:1.3em;text-align:center;padding:0 12px}
+
+/* ===== 4. Chat ===== */
+#chat{flex:1;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.msg{
+  max-width:85%; padding:10px 13px; border-radius:16px;
+  line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.msg.bot{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.user{align-self:flex-end;background:linear-gradient(135deg,var(--blue),#0a3fa8);border-bottom-right-radius:4px}
+.msg a{color:var(--glow)}
+
+/* ===== 5. नीचे की input पट्टी ===== */
+form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:11px 16px;outline:none;font-size:16px}
+#input:focus{border-color:var(--glow)}
+.round{width:46px;height:46px;flex:none;border-radius:50%;border:1px solid var(--glow);background:var(--panel);font-size:1.2rem}
+.round.active{background:#c4213f;border-color:#ff6b86;box-shadow:0 0 18px #ff476a}
+
+/* ===== 6. Chat history वाला पैनल ===== */
+#drawer{
+  position:fixed; top:0; bottom:0; left:0; width:min(82%,320px);
+  background:#04101f; border-right:1px solid var(--glow);
+  padding:14px; display:flex; flex-direction:column; gap:10px;
+  transform:translateX(-105%); transition:transform .25s; z-index:2;
+}
+#drawer.open{transform:none}
+#historyList{overflow-y:auto;list-style:none;display:flex;flex-direction:column;gap:8px}
+#historyList li{display:flex;gap:6px}
+#historyList .open-chat{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#historyList .current{border-color:var(--glow)}
+
+@media (max-height:620px){.orb{transform:scale(.7);margin:-22px}}
+@media (prefers-reduced-motion:reduce){.ring,.center{animation-duration:30s!important}}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header>
+    <button class="btn" id="historyBtn" aria-label="Chat history">☰</button>
+    <h1>JARVIS</h1>
+    <select class="btn" id="lang" aria-label="भाषा">
+      <option value="hi-IN">हिन्दी</option>
+      <option value="en-IN">English</option>
+    </select>
+    <button class="btn" id="voiceBtn" aria-label="आवाज़ चालू या बंद">🔊</button>
+  </header>
+
+  <div class="core-area">
+    <button class="orb" id="orb" aria-label="बोलने के लिए दबाएँ">
+      <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+      <span class="center"></span>
+    </button>
+    <p id="status"></p>
+  </div>
+
+  <main id="chat" aria-live="polite"></main>
+
+  <form id="form">
+    <button type="button" class="round" id="micBtn" aria-label="Microphone">🎤</button>
+    <input id="input" placeholder="यहाँ लिखें / Type here" autocomplete="off">
+    <button type="submit" class="round" aria-label="भेजें">➤</button>
+  </form>
+</div>
+
+<aside id="drawer">
+  <h2>Chat History</h2>
+  <button class="btn" id="newChat">＋ नई chat</button>
+  <ul id="historyList"></ul>
+  <button class="btn" id="closeDrawer">बंद करें</button>
+</aside>
+
+<script>
+// ===== A. HTML के हिस्सों को पकड़ना =====
+const $ = id => document.getElementById(id);
+const chatBox = $('chat'), input = $('input'), orb = $('orb'), micBtn = $('micBtn'),
+      langSelect = $('lang'), drawer = $('drawer');
+
+// ===== B. फ़ोन में data सेव करना (localStorage) =====
+function load(key, fallback){
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+  catch { return fallback; }
+}
+function save(key, value){
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+
+let chats = load('jarvis_chats', []);     // सारी पुरानी बातचीत
+let current = null;                       // अभी वाली बातचीत
+let voiceOn = load('jarvis_voice', true);
+let userName = load('jarvis_name', '');
+langSelect.value = load('jarvis_lang', 'hi-IN');
+
+// ===== C. Animation और status =====
+function setState(state){
+  orb.className = 'orb ' + state;
+  const hi = langSelect.value === 'hi-IN';
+  const text = {
+    '':        hi ? 'गोले या 🎤 को दबाकर बोलें' : 'Tap the circle or 🎤 to speak',
+    listening: hi ? 'सुन रहा हूँ...' : 'Listening...',
+    thinking:  hi ? 'सोच रहा हूँ...' : 'Thinking...',
+    speaking:  hi ? 'बोल रहा हूँ... (रोकने के लिए दबाएँ)' : 'Speaking... (tap to stop)'
+  };
+  $('status').textContent = text[state];
+}
+
+// ===== D. Message स्क्रीन पर दिखाना =====
+function showMessage(msg){
+  const div = document.createElement('div');
+  div.className = 'msg ' + msg.who;
+  div.textContent = msg.text;   // textContent सुरक्षित है
+  if (msg.link){
+    const a = document.createElement('a');
+    a.href = msg.link; a.target = '_blank'; a.rel = 'noopener';
+    a.textContent = '\n🔗 यहाँ दबाकर खोलें / Open';
+    div.appendChild(a);
+  }
+  chatBox.appendChild(div);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+function addMessage(who, text, link){
+  const msg = { who, text, link };
+  current.messages.push(msg);
+  if (who === 'user' && current.title === 'नई chat') current.title = text.slice(0, 35);
+  if (!chats.includes(current)) chats.unshift(current);
+  chats = chats.slice(0, 30);   // सिर्फ़ 30 chats रखें
+  save('jarvis_chats', chats);
+  showMessage(msg);
+}
+
+// ===== E. JARVIS का "दिमाग" (अभी बिना API के, नियमों पर) =====
+function isHindi(text){
+  if (/[\u0900-\u097F]/.test(text)) return true;          // देवनागरी
+  if (/\b(kya|kaise|kaisa|kaun|hai|ho|tum|aap|mera|meri|batao|namaste|samay|tarikh|kholo|sunao|naam)\b/i.test(text)) return true; // Hinglish
+  if (/[a-z]/i.test(text)) return false;                  // English
+  return langSelect.value === 'hi-IN';                    // सिर्फ़ अंक हों तो
+}
+
+// सुरक्षित calculator: + - * / (पहले गुणा-भाग)
+function calculate(text){
+  const clean = text.toLowerCase()
+    .replace(/plus|प्लस|जमा/g, '+').replace(/minus|माइनस|घटा/g, '-')
+    .replace(/multiplied by|into|times|गुणा|×|(?<=\d\s*)x(?=\s*\d)/g, '*')
+    .replace(/divided by|भाग|÷/g, '/');
+  const found = clean.match(/\d+(\.\d+)?(\s*[-+*\/]\s*\d+(\.\d+)?)+/);
+  if (!found) return null;
+  const parts = found[0].match(/\d+(\.\d+)?|[-+*\/]/g);
+  const terms = [Number(parts[0])];
+  for (let i = 1; i < parts.length; i += 2){
+    const op = parts[i], n = Number(parts[i+1]);
+    if (op === '*') terms[terms.length-1] *= n;
+    else if (op === '/') terms[terms.length-1] /= n;
+    else terms.push(op === '+' ? n : -n);
+  }
+  const result = terms.reduce((a, b) => a + b, 0);
+  return Number.isFinite(result) ? Math.round(result * 1e6) / 1e6 : 'error';
+}
+
+function getReply(text){
+  const t = text.toLowerCase();
+  const hi = isHindi(text);
+  const say = (h, e, link) => ({ text: hi ? h : e, lang: hi ? 'hi-IN' : 'en-IN', link });
+
+  // नाम याद रखना
+  const nameMatch = text.match(/(?:my name is|mera naam|मेरा नाम)\s+(.+?)(?:\s+(?:hai|है))?[.!।]*$/i);
+  if (nameMatch && !/\b(kya|what)\b|क्या/i.test(nameMatch[1])){
+    userName = nameMatch[1].trim().slice(0, 30);
+    save('jarvis_name', userName);
+    return say(`ठीक है ${userName}, मैंने आपका नाम याद रख लिया।`, `Okay ${userName}, I will remember your name.`);
+  }
+  if (/(my name|mera naam|मेरा नाम)/.test(t))
+    return userName ? say(`आपका नाम ${userName} है।`, `Your name is ${userName}.`)
+                    : say('मुझे अभी आपका नाम नहीं पता। लिखें: मेरा नाम ... है', 'I do not know yet. Say: my name is ...');
+
+  const answer = calculate(text);
+  if (answer === 'error') return say('शून्य से भाग नहीं दे सकते।', 'I cannot divide by zero.');
+  if (answer !== null) return say(`जवाब है ${answer}`, `The answer is ${answer}`);
+
+  // YouTube / Google
+  const wantsOpen = /\b(open|kholo|search)\b|खोलो|खोलें|सर्च|खोजो/.test(t);
+  if (/youtube|यूट्यूब/.test(t))
+    return say('YouTube का link तैयार है।', 'Here is the YouTube link.', 'https://www.youtube.com');
+  if (wantsOpen){
+    const q = t.replace(/\b(open|search|for|on|google|karo|kholo)\b|गूगल|खोलो|खोलें|सर्च|खोजो|करो|पर/g, '').trim();
+    const link = q ? 'https://www.google.com/search?q=' + encodeURIComponent(q) : 'https://www.google.com';
+    return say('यह रहा Google link।', 'Here is the Google link.', link);
+  }
+
+  const now = new Date();
+  if (/\btime\b|\bsamay\b|समय|टाइम|कितने बजे/.test(t)){
+    const time = now.toLocaleTimeString(hi ? 'hi-IN' : 'en-IN', {hour:'numeric', minute:'2-digit'});
+    return say(`अभी ${time} हुए हैं।`, `The time is ${time}.`);
+  }
+  if (/\b(date|day|today|tarikh)\b|तारीख|तारीख़|आज कौन सा दिन/.test(t)){
+    const date = now.toLocaleDateString(hi ? 'hi-IN' : 'en-IN', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+    return say(`आज ${date} है।`, `Today is ${date}.`);
+  }
+  if (/joke|चुटकुला|जोक/.test(t))
+    return say('टीचर: होमवर्क क्यों नहीं किया?\nछात्र: सर, बिजली चली गई थी।\nटीचर: तो मोमबत्ती जला लेते।\nछात्र: माचिस पूजा घर में थी, और मैं नहाया नहीं था!',
+               'Why did the computer go to the doctor? Because it had a virus!');
+  if (/who are you|your name|kaun ho|tum kaun|कौन हो|तुम्हारा नाम|आपका नाम/.test(t))
+    return say('मैं JARVIS हूँ, आपका निजी सहायक।', 'I am JARVIS, your personal assistant.');
+  if (/how are you|kaise ho|कैसे हो|कैसे हैं/.test(t))
+    return say('मैं बढ़िया हूँ! आप कैसे हैं?', 'I am doing great! How are you?');
+  if (/thank|dhanyavad|shukriya|धन्यवाद|शुक्रिया/.test(t))
+    return say('आपका स्वागत है!', 'You are welcome!');
+  if (/\b(hello|hi|hey|namaste)\b|नमस्ते|हेलो|हैलो/.test(t))
+    return say(`नमस्ते${userName ? " " + userName : ""}! मैं आपकी क्या मदद करूँ?`, `Hello${userName ? " " + userName : ""}! How can I help you?`);
+
+  return say('यह अभी प्रोटोटाइप है। आप समय, तारीख, हिसाब, चुटकुला, या "YouTube खोलो" पूछ सकते हैं।',
+             'This is a prototype. Ask me the time, date, a calculation, a joke, or "open YouTube".');
+}
+
+// ===== F. बोलकर जवाब देना (Text to Speech) =====
+const canSpeak = 'speechSynthesis' in window;
+function stopSpeaking(){
+  if (canSpeak) speechSynthesis.cancel();
+  setState('');
+}
+function speak(text, lang){
+  if (!voiceOn || !canSpeak) return setState('');
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang;
+  const voice = speechSynthesis.getVoices().find(v => v.lang.replace('_','-') === lang);
+  if (voice) u.voice = voice;
+  u.onstart = () => setState('speaking');
+  u.onend = u.onerror = () => setState('');
+  setState('');
+  speechSynthesis.speak(u);
+}
+
+// ===== G. सवाल भेजना =====
+let busy = false;
+function send(text){
+  text = text.trim();
+  if (!text || busy) return false;
+  busy = true;
+  stopSpeaking();
+  addMessage('user', text);
+  setState('thinking');
+  setTimeout(() => {
+    const reply = getReply(text);   // बाद में यहीं API जुड़ेगी
+    addMessage('bot', reply.text, reply.link);
+    speak(reply.text, reply.lang);
+    busy = false;
+  }, 500);
+  return true;
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  if (send(input.value)) input.value = '';
+};
+
+// ===== H. Microphone (आवाज़ से लिखना) =====
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+
+function toggleMic(){
+  if (orb.classList.contains('speaking')) return stopSpeaking();
+  if (recognition) return recognition.stop();
+  if (!Recognition){
+    $('status').textContent = 'इस browser में mic नहीं चलता। Chrome में खोलें।';
+    return;
+  }
+  stopSpeaking();
+  let errorText = '';
+  recognition = new Recognition();
+  recognition.lang = langSelect.value;
+  recognition.interimResults = true;
+
+  recognition.onresult = e => {
+    const result = e.results[e.results.length - 1];
+    input.value = result[0].transcript;
+    if (result.isFinal && send(input.value)) input.value = '';
+  };
+  recognition.onerror = e => {
+    errorText = ({
+      'not-allowed': 'Mic की अनुमति नहीं मिली। 🔒 दबाकर Microphone को Allow करें।',
+      'no-speech': 'कुछ सुनाई नहीं दिया। दोबारा कोशिश करें।',
+      'network': 'आवाज़ पहचानने के लिए internet चाहिए।'
+    })[e.error] || 'Mic में दिक्कत: ' + e.error;
+  };
+  recognition.onend = () => {
+    recognition = null;
+    micBtn.classList.remove('active');
+    if (orb.classList.contains('listening')) setState('');
+    if (errorText) $('status').textContent = errorText;
+  };
+
+  try {
+    recognition.start();
+    micBtn.classList.add('active');
+    setState('listening');
+  } catch {
+    recognition = null;
+    $('status').textContent = 'Mic शुरू नहीं हो पाया। Page reload करें।';
+  }
+}
+micBtn.onclick = orb.onclick = toggleMic;
+
+// ===== I. Chat history =====
+function openChat(chat){
+  stopSpeaking();
+  current = chat;
+  chatBox.innerHTML = '';
+  if (!chat.messages.length)
+    showMessage({who:'bot', text:'नमस्ते! मैं JARVIS हूँ। लिखें या 🎤 दबाकर बोलें।\nHello! Type or speak to me.'});
+  chat.messages.forEach(showMessage);
+  drawer.classList.remove('open');
+}
+function newChat(){
+  openChat({ title:'नई chat', messages:[] });
+}
+function drawHistory(){
+  const list = $('historyList');
+  list.innerHTML = '';
+  if (!chats.length) list.textContent = 'अभी कोई chat नहीं है।';
+  chats.forEach(chat => {
+    const li = document.createElement('li');
+    const open = document.createElement('button');
+    open.className = 'btn open-chat' + (chat === current ? ' current' : '');
+    open.textContent = chat.title;
+    open.onclick = () => { if (!busy) openChat(chat); };
+    const del = document.createElement('button');
+    del.className = 'btn';
+    del.textContent = '🗑';
+    del.setAttribute('aria-label', 'मिटाएँ');
+    del.onclick = () => {
+      if (busy || !confirm('यह chat मिटानी है?')) return;
+      chats = chats.filter(c => c !== chat);
+      save('jarvis_chats', chats);
+      if (chat === current) newChat();
+      drawer.classList.add('open');
+      drawHistory();
+    };
+    li.append(open, del);
+    list.appendChild(li);
+  });
+}
+$('historyBtn').onclick = () => { drawHistory(); drawer.classList.add('open'); };
+$('closeDrawer').onclick = () => drawer.classList.remove('open');
+$('newChat').onclick = () => { if (!busy) newChat(); };
+
+// ===== J. आवाज़ on/off और भाषा =====
+function drawVoiceButton(){
+  $('voiceBtn').textContent = voiceOn ? '🔊' : '🔇';
+  $('voiceBtn').classList.toggle('off', !voiceOn);
+}
+$('voiceBtn').onclick = () => {
+  voiceOn = !voiceOn;
+  save('jarvis_voice', voiceOn);
+  if (!voiceOn) stopSpeaking();
+  drawVoiceButton();
+};
+langSelect.onchange = () => {
+  save('jarvis_lang', langSelect.value);
+  if (recognition) recognition.abort();
+  setState('');
+};
+
+// ===== K. App शुरू =====
+drawVoiceButton();
+setState('');
+if (chats.length) openChat(chats[0]); else newChat();
+</script>
+</body>
+</html>
